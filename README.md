@@ -69,6 +69,7 @@ For a detailed treatment, see **Huang et al. (2016)** *"On Holo-Hilbert spectral
 - **Pure Julia EMD** — natural cubic spline envelopes, plateau-aware extrema detection (clipped or quantised data would otherwise lose over half its extrema), mirror boundary extension, and the **Rilling et al. (2003) stopping criterion** by default (`stop_criterion = :rilling`). Unlike Huang's SD criterion, it tests the IMF condition *before* subtracting the mean envelope, so a mono-component AM signal is not over-sifted. This matters: over-sifting erodes the amplitude modulation that the second HHSA layer exists to measure. The legacy SD criterion is available as `stop_criterion = :sd`.
 - **Minimal dependencies** — only `DSP.jl` (Hilbert transform) and `Plots.jl` (visualization). No legacy packages, no SPM12.
 - **Two-layer HHSA pipeline** — automatically extracts both carrier and modulation frequencies.
+- **Masked sifting** (`mask = :auto`) — the mode-mixing cure of Deering & Kaiser (2005), applied in both layers as the reference HHSA toolbox does. Without it a carrier that shares an IMF with another component has a wandering ω(t), and its modulation energy smears along the ω axis until the feature disappears. On the nested cross-scale signal of Quinn et al. (2021) it is the difference between recovering the second modulation and missing it entirely: without a mask the five strongest density peaks are all the same 5 Hz feature smeared along ω, while with one the two ground-truth blobs come out as peaks #1 and #2, at (ω, Ω) = (4.72, 0.51) and (36.2, 4.57) Hz against a truth of (5, 0.5) and (37, 5).
 - **Physically constrained** — the paper's $\omega > \Omega$ condition is enforced by default, and non-oscillatory envelope components (the DC level of $A_j(t)$) are excluded from the spectrum instead of swamping it at $\Omega \approx 0$.
 - **Reproducible** — 25 passing tests, each annotated with the paper section it checks. On the clean AM benchmark $(1+0.8\sin 2\pi 6t)\sin 2\pi 60t$ the holo-spectrum peak lands at $(\omega, \Omega) = (59.4, 5.9)$ Hz against a ground truth of $(60, 6)$.
 
@@ -169,10 +170,11 @@ Instantaneous amplitude and frequency from the Hilbert analytic signal. The freq
 Taking `abs` of it would fold that onto a high positive frequency and fabricate energy,
 so consumers discard those samples instead.
 
-**`hhsa(signal, fs; envelope=:hilbert, emd_kw...)`**
+**`hhsa(signal, fs; envelope=:hilbert, mask=nothing, emd_kw...)`**
 
 Two-layer Holo-Hilbert Spectral Analysis. Remaining keywords pass through to `emd`.
 
+- `mask`: `nothing` (default), `:auto`, or a Stage-1 mask frequency in cycles per sample. Enables masked sifting in **both** layers (Stage 2 always auto-estimates its own, since an envelope's frequency content is unrelated to the Stage-1 mask). Note the trade-off: on a signal that plain sifting already resolves cleanly, masking can fragment a mode across several low-energy IMFs. Use it when mode mixing is the problem, not by reflex.
 - `envelope`: how the Stage-1 amplitude $A_j(t)$ is obtained — `:hilbert` (default, $|z_j(t)|$) or `:nht` (iterative normalisation, Huang et al. 2009). A 12-point sweep over $f_c \in \{40,60,80\}$ Hz × $f_m \in \{2,4,6,10\}$ Hz found `:hilbert` better on both accuracy (mean $|\Omega$ error$|$ 0.146 vs 0.178 Hz) and spurious energy (0.17% vs 0.37%), so `:nht` is offered for robustness checks rather than as an improvement.
 
 Returns a `HoloResult` struct containing:
@@ -193,7 +195,7 @@ Time × carrier frequency heatmap (classical Hilbert spectrum).
 
 Carrier frequency × modulation frequency heatmap (the holo-spectrum).
 
-**`holo_spectrum(result; n_carrier=128, n_mod=64, f_carrier_max=fs/2, f_mod_max=fs/4, enforce_constraint=true, dc_tol=0.5, density=false)`**
+**`holo_spectrum(result; n_carrier=128, n_mod=64, f_carrier_max=fs/2, f_mod_max=fs/4, enforce_constraint=true, dc_tol=0.5, density=false, spacing=:linear, f_carrier_min=1.0, f_mod_min=0.01)`**
 
 Compute the binned 2-D energy matrix directly (without plotting).
 
@@ -201,6 +203,8 @@ Compute the binned 2-D energy matrix directly (without plotting).
 - `dc_tol`: a Stage-2 mode enters the spectrum only if $|\text{mean}| < \texttt{dc\_tol} \cdot \text{rms}$, i.e. it satisfies the zero-local-mean IMF condition. This excludes the DC level of the envelope, which otherwise carries more energy than the modulation itself and pins the peak at $\Omega \approx 0$.
 
 - `density`: divide by bin area and sample interval so that $\iint H \, d\omega \, d\Omega$ equals the total energy at **any** grid resolution. Note this makes the *integral* grid-invariant, not the peak: a near-monochromatic feature concentrates into fewer bins as the grid refines, so its peak density grows — correct behaviour for a density.
+
+- `spacing`: `:linear` (default) or `:log`. Log axes match the convention of the Python `emd` package, but they are not an improvement here: a 128-bin log axis over 1–100 Hz is *wider* at 37 Hz (1.34 Hz) and much *narrower* at 5 Hz (0.18 Hz) than the linear grid, so it biases the density toward slow carriers. On the test signal above the (37, 5) feature falls from the 2nd-ranked bin to the 72nd. Use it to compare against published figures drawn on log axes, and pair it with `density=true`, without which bins of wildly different width are not comparable at all.
 
 Energy outside the grid is **discarded**, not clamped onto the edge bins.
 

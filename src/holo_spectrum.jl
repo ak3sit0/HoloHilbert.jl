@@ -83,14 +83,29 @@ The nested structure implements eq. 3.2:
     aⱼ(t) = Σₖ [ Re Σₗ a_{jkl}(t)·e^{i∫Ωₗdτ} … ] · e^{i∫Ωₖdτ}
 
 The output is fed to `holo_spectrum` to build the 2D energy map H(ω, Ω).
+
+# Keyword arguments
+- `envelope` : `:hilbert` (default) or `:nht`.  Prefer `:hilbert`; a peak-
+  interpolation envelope has a temporal resolution set by the carrier period,
+  so it aliases the modulation once fs/ω is modest (see `_nht_amplitude`).
+- `mask`     : `nothing` (default), `:auto`, or a Stage-1 mask frequency in
+  cycles per sample.  Enables masked sifting in **both** layers, which is what
+  the reference HHSA toolbox does.  Without it, a carrier that shares an IMF
+  with another component has a wandering ω(t), and its modulation energy smears
+  across the ω axis instead of forming a peak.
+- remaining keywords pass through to `emd`.
 """
 function hhsa(signal::Vector{Float64}, fs::Float64;
-              envelope::Symbol = :hilbert, emd_kw...)
+              envelope::Symbol = :hilbert, mask = nothing, emd_kw...)
 
     envelope in (:hilbert, :nht) ||
         throw(ArgumentError("envelope must be :hilbert or :nht, got $envelope"))
 
-    imfs = emd(signal; emd_kw...)
+    # Stage 2 always auto-estimates its own mask: the frequency content of an
+    # amplitude envelope is data-dependent and unrelated to the Stage-1 mask.
+    mask2 = mask === nothing ? nothing : :auto
+
+    imfs = emd(signal; mask_freq = mask, emd_kw...)
     t_idx = Float64.(1:length(signal))
 
     carrier_amp  = Vector{Vector{Float64}}()
@@ -106,7 +121,7 @@ function hhsa(signal::Vector{Float64}, fs::Float64;
         push!(carrier_freq, freq_j)
 
         # Holo step: EMD the amplitude envelope of this IMF (eq. 3.1, left column)
-        amp_imfs_j = emd(amp_j; emd_kw...)
+        amp_imfs_j = emd(amp_j; mask_freq = mask2, emd_kw...)
 
         mod_imfs_j = Vector{Vector{Float64}}()
         mod_amp_j  = Vector{Vector{Float64}}()
@@ -145,6 +160,30 @@ function _is_oscillatory(m::AbstractVector{<:Real}, dc_tol::Real)
     rms = sqrt(sum(abs2, m) / n)
     rms > 0 || return false
     return abs(sum(m) / n) < dc_tol * rms
+end
+
+# ── Frequency axes ───────────────────────────────────────────────────────────
+# Bin j spans [axis[j], axis[j+1]), the last one running to fmax, so that
+# `searchsortedlast` indexes correctly for uniform and geometric axes alike.
+function _freq_axis(spacing::Symbol, fmin::Float64, fmax::Float64, n::Int)
+    spacing === :linear && return collect(range(0.0, fmax, length = n))
+    spacing === :log || throw(ArgumentError("spacing must be :linear or :log, got $spacing"))
+    fmin > 0 || throw(ArgumentError("log spacing needs a positive minimum, got $fmin"))
+    fmin < fmax || throw(ArgumentError("need fmin < fmax, got $fmin ≥ $fmax"))
+    return exp.(collect(range(log(fmin), log(fmax), length = n)))
+end
+
+# Width of each bin, needed for the density normalisation.  On a log axis these
+# span orders of magnitude, so raw bin sums are not comparable between bins:
+# a wide high-frequency bin collects more energy merely by being wide.
+function _bin_widths(axis::Vector{Float64}, fmax::Float64)
+    n = length(axis)
+    w = Vector{Float64}(undef, n)
+    @inbounds for i in 1:n-1
+        w[i] = axis[i+1] - axis[i]
+    end
+    w[n] = max(fmax - axis[n], eps())
+    return w
 end
 
 """
@@ -191,6 +230,22 @@ grid-independent, not the peak value: for a near-monochromatic signal the energy
 concentrates into ever fewer bins as the grid refines, so the peak density grows
 — the correct behaviour for the density of a near-singular distribution.
 
+Axis spacing, `spacing = :linear` (default) or `:log`
+─────────────────────────────────────────────────────
+`:log` builds geometric axes from `f_carrier_min` / `f_mod_min` to the maxima,
+matching the convention of the Python `emd` package.  **It is not an
+improvement, and the reason is geometric.**  On a 1–100 Hz axis with 128 bins a
+bin at 37 Hz is 1.34 Hz wide against 0.787 Hz for the linear grid, while a bin
+at 5 Hz is 0.18 Hz wide.  Log spacing therefore concentrates resolution at low
+frequency and biases the density towards slow carriers: on the nested test
+signal of Quinn et al. (2021) the (37, 5) Hz feature drops from the 2nd-ranked
+density bin to the 72nd.  Offered for comparison with published figures that
+use log axes, not as a default.
+
+Note also that `density = true` is what makes bins comparable on a log axis at
+all — bin widths there span orders of magnitude, so a raw sum rewards a wide
+bin merely for being wide.
+
 Returns
 ───────
 - `carrier_axis` : frequency axis for ω (Hz), length n_carrier
@@ -206,10 +261,15 @@ function holo_spectrum(result::HoloResult;
                        f_mod_max         ::Float64 = result.fs / 4,
                        enforce_constraint::Bool    = true,
                        dc_tol            ::Float64 = 0.5,
-                       density           ::Bool    = false)
+                       density           ::Bool    = false,
+                       spacing           ::Symbol  = :linear,
+                       f_carrier_min     ::Float64 = 1.0,
+                       f_mod_min         ::Float64 = 0.01)
 
-    carrier_axis = range(0.0, f_carrier_max, length = n_carrier)
-    mod_axis     = range(0.0, f_mod_max,     length = n_mod)
+    carrier_axis = _freq_axis(spacing, f_carrier_min, f_carrier_max, n_carrier)
+    mod_axis     = _freq_axis(spacing, f_mod_min,     f_mod_max,     n_mod)
+    ω_lo = spacing === :log ? f_carrier_min : 0.0
+    Ω_lo = spacing === :log ? f_mod_min     : 0.0
 
     H = zeros(n_mod, n_carrier)
 
@@ -227,8 +287,8 @@ function holo_spectrum(result::HoloResult;
                 Ω = Ω_jk[t]
 
                 # Discard out-of-grid energy rather than clamping it to an edge
-                (0.0 <= ω <= f_carrier_max) || continue
-                (0.0 <= Ω <= f_mod_max)     || continue
+                (ω_lo <= ω <= f_carrier_max) || continue
+                (Ω_lo <= Ω <= f_mod_max)     || continue
                 enforce_constraint && ω <= Ω && continue
 
                 ci = clamp(searchsortedlast(carrier_axis, ω), 1, n_carrier)
@@ -240,12 +300,17 @@ function holo_spectrum(result::HoloResult;
 
     if density
         # Convert the raw bin sums into an energy density, so that
-        #     ΣᵢⱼH[i,j]·Δω·ΔΩ = Σ A²(t)·Δt = total energy,
-        # which makes H comparable across different grid resolutions.
-        H .*= 1 / (result.fs * step(carrier_axis) * step(mod_axis))
+        #     ΣᵢⱼH[i,j]·Δωⱼ·ΔΩᵢ = Σ A²(t)·Δt = total energy,
+        # which makes H comparable across grid resolutions — and, on a log
+        # axis, between bins of very different width.
+        Δω = _bin_widths(carrier_axis, f_carrier_max)
+        ΔΩ = _bin_widths(mod_axis,     f_mod_max)
+        @inbounds for j in 1:n_carrier, i in 1:n_mod
+            H[i, j] /= result.fs * Δω[j] * ΔΩ[i]
+        end
     end
 
-    return collect(carrier_axis), collect(mod_axis), H
+    return carrier_axis, mod_axis, H
 end
 
 # ── Plotting helpers ──────────────────────────────────────────────────────────

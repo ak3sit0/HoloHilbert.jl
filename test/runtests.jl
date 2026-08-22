@@ -466,6 +466,52 @@ end  # HHS peak localization
 
 end  # Paper core demonstration
 
+
+    # ─────────────────────────────────────────────────────────────────────────────
+    # Masked sifting (Deering & Kaiser 2005) — the mode-mixing cure used by the
+    # reference HHSA toolbox in both layers.
+    # ─────────────────────────────────────────────────────────────────────────────
+    @testset "masked sifting" begin
+        # _zc_rate must measure crossings about the mean.  A Stage-1 amplitude
+        # envelope is strictly positive; without demeaning the rate is 0 and the
+        # auto mask frequency collapses, taking the whole second layer with it.
+        n = 2000
+        env = 2.0 .+ sin.(2π .* 0.05 .* (0:n-1))
+        @test all(env .> 0)
+        @test HHSA._zc_rate(env) ≈ 0.05 atol = 0.005
+
+    # The claim masking actually has to earn: on a nested cross-scale signal
+    # (a 37 Hz carrier amplitude-modulated at 5 Hz, itself riding a 5 Hz carrier
+    # modulated at 0.5 Hz), plain sifting lets the 37 Hz carrier share an IMF
+    # with the noise.  Its instantaneous frequency then wanders, and the
+    # modulation energy smears along the ω axis instead of forming a peak.
+    fs = 200.0
+    N  = 4000
+    tt = (0:N-1) ./ fs
+    slow = @. sin(2π * 5 * tt) * (0.5 + cos(2π * 0.5 * tt) / 2)
+    fast = @. 0.5 * sin(2π * 37 * tt) * (slow + (0.5 + cos(2π * 0.5 * tt) / 2))
+    x    = collect(Float64, slow .+ fast .+ 0.1 .* randn(MersenneTwister(7), N))
+
+    # Fraction of holo-spectrum energy inside a (ω, Ω) band.
+    function band(r, ωlo, ωhi, Ωlo, Ωhi)
+        ω, Ω, H = holo_spectrum(r; n_carrier = 128, n_mod = 64,
+                                f_carrier_max = 100.0, f_mod_max = 32.0)
+        sum(H[findall(v -> Ωlo <= v <= Ωhi, Ω),
+              findall(v -> ωlo <= v <= ωhi, ω)]) / sum(H) * 100
+    end
+
+    plain  = hhsa(x, fs; max_imfs = 7)
+    masked = hhsa(x, fs; max_imfs = 7, mask = :auto)
+
+    # Both ground-truth blobs must be better resolved with the mask.
+    @test band(masked, 30, 45, 4, 6)      > 2 * band(plain, 30, 45, 4, 6)
+    @test band(masked,  3,  7, 0.25, 0.75) > band(plain, 3, 7, 0.25, 0.75)
+
+    # The default path must stay exactly as it was.
+    y = sin.(2π .* 5 .* tt) .+ 0.2 .* sin.(2π .* 37 .* tt)
+    @test emd(y; max_imfs = 5, mask_freq = nothing) == emd(y; max_imfs = 5)
+    end
+
 # ══════════════════════════════════════════════════════════════════════════════
 end  # @testset "HHSA.jl"
 # ══════════════════════════════════════════════════════════════════════════════
