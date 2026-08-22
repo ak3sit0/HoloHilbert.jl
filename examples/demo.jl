@@ -46,9 +46,8 @@ println("Components: ($f_c1 Hz, $f_m1 Hz AM) + ($f_c2 Hz, $f_m2 Hz AM) + noise")
 # ── 3. Run HHSA ───────────────────────────────────────────────────────────────
 println("\nRunning HHSA …")
 @time result = hhsa(x, fs;
-                    max_imfs     = 8,
-                    max_sift     = 200,
-                    sd_threshold = 0.1)
+                    max_imfs = 8,
+                    max_sift = 200)   # stop_criterion defaults to :rilling
 
 println("Stage-1 IMFs: $(length(result.imfs))  (last is residue)")
 

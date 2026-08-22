@@ -11,6 +11,7 @@ using Test
 using Statistics
 using Random
 using DSP
+using FFTW
 using HHSA   # rename to HoloHilbert once the package is restructured
 
 # ── Test utilities ─────────────────────────────────────────────────────────────
@@ -111,13 +112,53 @@ end
         @test length(imfs) >= 2
     end
 
-    @testset "multi-component: more IMFs than single sinusoid" begin
-        # Two well-separated sinusoids should produce ≥ 2 non-trivial IMFs.
-        t    = (0:1023) ./ 512.0
+    @testset "multi-component: EMD separates two well-separated tones" begin
+        # Counting returned vectors is NOT a measure of separation: EMD keeps
+        # emitting negligible boundary-artefact modes (E ~ 1e-3) in both the
+        # one-tone and two-tone cases, so the counts do not order as expected.
+        # The meaningful claim is that the *energetic* modes match the inputs.
+        fs   = 512.0
+        t    = (0:1023) ./ fs
         x    = sin.(2π * 60.0 .* t) .+ sin.(2π * 10.0 .* t)
-        imfs_multi  = emd(Float64.(x))
-        imfs_single = emd(sin.(2π * 60.0 .* t))
-        @test length(imfs_multi) > length(imfs_single)
+        imfs = emd(Float64.(x))
+
+        total  = sum(sum(abs2, c) for c in imfs)
+        strong = [c for c in imfs if sum(abs2, c) > 0.01 * total]
+        @test length(strong) == 2
+
+        # Trim the edges: the FFT-based Hilbert transform is unreliable there.
+        trim = 100:length(t)-100
+        f_dom = sort([median(instantaneous_params(c, fs)[2][trim]) for c in strong])
+        @test f_dom[1] ≈ 10.0  rtol=0.05
+        @test f_dom[2] ≈ 60.0  rtol=0.05
+    end
+
+    @testset "plateaus count as extrema  [quantised / clipped data]" begin
+        # A strict signal[i] > signal[i±1] test drops flat-topped extrema.
+        # That is catastrophic for real data: clipping halves the extrema count
+        # and wrecks the spline envelopes.  Plateaus must register once, at
+        # their midpoint.
+        fs = 512.0
+        t  = (0:1023) ./ fs
+        x  = Float64.(@. (1 + 0.8sin(2π * 6t)) * sin(2π * 60t))
+
+        # emd must reconstruct exactly for all three, and produce a comparable
+        # decomposition rather than collapsing on the degenerate ones.
+        for y in (x, round.(x .* 127) ./ 127, clamp.(x, -0.7, 0.7))
+            imfs = emd(y)
+            @test maximum(abs.(sum(imfs) .- y)) < 1e-10
+            @test length(imfs) >= 2
+        end
+    end
+
+    @testset "accepts any real vector  [ranges, views, Float32, Int]" begin
+        t = (0:1023) ./ 512.0
+        x = @. (1 + 0.8sin(2π * 6t)) * sin(2π * 60t)
+        @test length(emd(Float32.(x)))            >= 2
+        @test length(emd(0.0:0.01:5.0))           >= 2
+        @test length(emd(collect(1:100)))         >= 1
+        @test length(emd(@view collect(x)[1:512])) >= 2
+        @test hhsa(x, 512) isa HoloResult          # integer fs
     end
 
 end  # EMD
@@ -155,13 +196,24 @@ end  # EMD
         @test mean(freq[trim:end-trim]) ≈ f  rtol=0.02   # within 2%
     end
 
-    @testset "frequency is non-negative  [clamp of dθ/dt at edges]" begin
-        # Edge artefacts in the Hilbert transform can produce small negative
-        # instantaneous frequencies.  The implementation clamps to zero.
-        rng  = MersenneTwister(99)
-        x    = randn(rng, 512)
-        _, freq = instantaneous_params(x, 512.0)
-        @test all(freq .>= 0.0)
+    @testset "frequency is signed, not folded  [ω < 0 flags a non-IMF]" begin
+        # A negative instantaneous frequency means the input is not a valid IMF
+        # at that instant.  Taking |ω| would fold it onto a high positive
+        # frequency and fabricate energy that is not in the signal, so
+        # instantaneous_params returns the SIGNED derivative.
+
+        # A clean tonal IMF must never go negative...
+        fs = 512.0
+        t  = (0:round(Int, 4fs)-1) ./ fs
+        x  = @. (1 + 0.8sin(2π * 6t)) * sin(2π * 60t)
+        _, f_am = instantaneous_params(emd(Float64.(x))[1], fs)
+        @test all(f_am .> 0.0)
+
+        # ...whereas an IMF of broadband noise does, and the sign is preserved.
+        rng = MersenneTwister(99)
+        _, f_noise = instantaneous_params(emd(randn(rng, 2048))[1], 512.0)
+        @test any(f_noise .< 0.0)
+        @test minimum(f_noise) < -1.0          # not silently clamped to zero
     end
 
 end  # Instantaneous parameters
@@ -227,7 +279,30 @@ end  # Physical constraint
         peak_ω, peak_Ω = peak_coords(H, ω_ax, Ω_ax)
 
         @test abs(peak_ω - f_c) < 10.0   # carrier within 10 Hz of f_c = 60 Hz
-        @test abs(peak_Ω - f_m) <  3.0   # modulation within 3 Hz of f_m = 6 Hz
+        @test abs(peak_Ω - f_m) <  1.0   # modulation within 1 Hz of f_m = 6 Hz
+    end
+
+    @testset "Rilling stopping criterion removes the Ω bias" begin
+        # Regression guard.  The Huang SD criterion always sifts at least once;
+        # on a mono-component AM signal (which already IS an IMF) that single
+        # superfluous sift injects 16 spurious extrema into the Hilbert
+        # envelope, and the second-layer EMD then splits the 6 Hz modulation
+        # across three modes.  Rilling tests the IMF condition BEFORE
+        # subtracting the mean envelope, so the modulation survives intact.
+        fs  = 512.0
+        f_c, f_m = 60.0, 6.0
+        t   = (0:round(Int, 4fs)-1) ./ fs
+        x   = Float64.(@. (1 + 0.8sin(2π * f_m * t)) * sin(2π * f_c * t))
+
+        peak(cr) = begin
+            r = hhsa(x, fs; max_imfs = 6, stop_criterion = cr)
+            ω_ax, Ω_ax, H = holo_spectrum(r; n_carrier = 256, n_mod = 128,
+                                          f_carrier_max = 150.0, f_mod_max = 30.0)
+            peak_coords(H, ω_ax, Ω_ax)[2]
+        end
+
+        @test abs(peak(:rilling) - f_m) < 0.5      # ≈ 5.9 Hz, within 2%
+        @test abs(peak(:sd)      - f_m) > 1.0      # ≈ 4.7 Hz, the legacy bias
     end
 
     @testset "two AM components — energy in both expected windows" begin
@@ -259,6 +334,53 @@ end  # Physical constraint
 
         @test e1 / total > 0.10   # ≥10% of energy near the 60 Hz component
         @test e2 / total > 0.05   # ≥5%  of energy near the 20 Hz component
+    end
+
+    @testset "density normalisation is grid-invariant  [∫∫H dω dΩ = total energy]" begin
+        # Raw bin sums are not comparable across grid resolutions; the density
+        # form is, in the integral sense.  (The PEAK density is not invariant —
+        # it grows as a near-monochromatic feature concentrates into fewer bins,
+        # which is the correct behaviour for a density.)
+        fs = 512.0
+        t  = (0:round(Int, 4fs)-1) ./ fs
+        x  = Float64.(@. (1 + 0.8sin(2π * 6t)) * sin(2π * 60t))
+        r  = hhsa(x, fs; max_imfs = 6)
+
+        integrals = map((128, 256, 512)) do nc
+            ω, Ω, H = holo_spectrum(r; n_carrier = nc, n_mod = nc ÷ 2,
+                                    f_carrier_max = 150.0, f_mod_max = 30.0,
+                                    density = true)
+            sum(H) * (ω[2] - ω[1]) * (Ω[2] - Ω[1])
+        end
+        @test all(≈(integrals[1], rtol = 1e-9), integrals)
+
+        # Raw sums stay grid-independent too, and relate by the sample interval.
+        _, _, H_raw = holo_spectrum(r; n_carrier = 128, n_mod = 64,
+                                    f_carrier_max = 150.0, f_mod_max = 30.0)
+        @test integrals[1] ≈ sum(H_raw) / fs  rtol=1e-9
+    end
+
+    @testset "both envelope methods locate the peak  [:hilbert vs :nht]" begin
+        # `:nht` (iterative normalisation, Huang et al. 2009) is offered as an
+        # alternative to |hilbert(c)|.  A 12-point sweep showed :hilbert is
+        # better on both accuracy and spurious energy, so it stays the default;
+        # this test only guards that :nht remains functional and roughly as
+        # accurate, so the comparison can be re-run.
+        fs  = 512.0
+        f_c, f_m = 60.0, 6.0
+        t   = (0:round(Int, 4fs)-1) ./ fs
+        x   = Float64.(@. (1 + 0.8sin(2π * f_m * t)) * sin(2π * f_c * t))
+
+        for env in (:hilbert, :nht)
+            r = hhsa(x, fs; max_imfs = 6, envelope = env)
+            ω_ax, Ω_ax, H = holo_spectrum(r; n_carrier = 256, n_mod = 128,
+                                          f_carrier_max = 150.0, f_mod_max = 30.0)
+            pω, pΩ = peak_coords(H, ω_ax, Ω_ax)
+            @test abs(pω - f_c) < 10.0
+            @test abs(pΩ - f_m) <  1.0
+        end
+
+        @test_throws ArgumentError hhsa(x, fs; envelope = :nonsense)
     end
 
 end  # HHS peak localization

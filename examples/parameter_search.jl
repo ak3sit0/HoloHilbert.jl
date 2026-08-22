@@ -16,7 +16,7 @@ amplitudes = [0.8, 1.0, 1.5, 2.0]                  # modulation strength
 frequencies = [0.3, 0.5, 1.0]                      # Hz
 
 fs = 100.0
-emd_params = (max_imfs=15, max_sift=300, sd_threshold=0.05)
+emd_params = (max_imfs=15, max_sift=300)   # stop_criterion defaults to :rilling
 
 # Results table
 println("="^80)

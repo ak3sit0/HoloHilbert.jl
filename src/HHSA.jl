@@ -17,6 +17,7 @@ include("emd.jl")
 include("holo_spectrum.jl")
 
 export emd,
+       instantaneous_params,
        hhsa, HoloResult,
        holo_spectrum,
        plot_imfs,

@@ -1,23 +1,35 @@
 # HHSA.jl — Holo-Hilbert Spectral Analysis
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Julia Version](https://img.shields.io/badge/Julia-%E2%89%A5%201.6-purple.svg)](https://julialang.org/)
+[![Julia Version](https://img.shields.io/badge/Julia-%E2%89%A5%201.10-purple.svg)](https://julialang.org/)
 
 **Why you need this:** Fourier analysis cannot detect *multiplicative* interactions in signals. When a slow modulation *multiplies* a carrier (not adds), classical spectrograms show only noise. **HHSA reveals the hidden modulation.**
 
 ## The Problem: Fourier Fails on Multiplicative Signals
 
-Consider a signal where noise is *modulated by* a slow sine wave:
+Consider a hybrid signal that combines a **multiplicative** component (noise whose
+amplitude is modulated) with an **additive** one (a carrier with AM), both driven by
+the same modulation frequency $\Omega = 0.3$ Hz:
 
-$$x(t) = \sin(2\pi f_m t) \times \text{noise}(t)$$
+$$x(t) = \underbrace{[1 + \sin(2\pi\Omega t)]\,\varepsilon(t)}_{\text{multiplicative}}
+       + \underbrace{[1 + 0.7\sin(2\pi\Omega t)]\sin(2\pi\omega_c t)}_{\text{additive, }\omega_c = 5\text{ Hz}}$$
 
-This is **multiplicative** (product), not additive (sum). The Fourier spectrum averages over time and shows only a flat noise floor — the 0.01 Hz modulation is invisible.
+Fourier cannot report $\Omega$ as a spectral line. For the additive part the identity
 
-HHSA, however, applies the **Hilbert transform to the EMD amplitude envelope** (the "holo" step), revealing the modulation frequency that Fourier misses:
+$$[1 + m\sin\Omega t]\sin\omega t = \sin\omega t + \tfrac{m}{2}\left[\cos(\omega-\Omega)t - \cos(\omega+\Omega)t\right]$$
 
-![Multiplicative signal: Fourier (panel b) hides the structure; HHSA (panel c) reveals the 0.01 Hz modulation](output/paper_multiplicative_fig.png)
+puts the modulation into **sidebands at $\omega \pm \Omega$**, never at $\Omega$ itself; for
+the multiplicative part it smears across the whole noise floor. HHSA instead applies a
+**second Hilbert transform to the EMD amplitude envelope** (the "holo" step), which
+measures $\Omega$ directly:
 
-> **Figure:** Paper's central result (Huang et al. 2016). Panel (b): classical Fourier spectrum shows no clear peak. Panel (c): HHSA holo-spectrum reveals the hidden 0.01 Hz modulation via a peak in the (carrier frequency × modulation frequency) space.
+![Hybrid signal: Fourier (panel b) shows only sidebands; HHSA (panel c) resolves the modulation](output/paper_multiplicative_fig.png)
+
+> **Figure:** Panel (b): the Fourier spectrum shows the 5 Hz carrier and its 4.7 / 5.3 Hz
+> sidebands, but the noise floor at the marked $\Omega = 0.3$ Hz is flat — the modulation
+> frequency itself never appears. Panel (c): the holo-spectrum resolves the energy in
+> (carrier $\omega$ × modulation $\Omega$) space. Note the triangular support: the
+> physical constraint $\omega > \Omega$ leaves the upper-left half-plane empty.
 
 ## What is HHSA?
 
@@ -54,15 +66,16 @@ For a detailed treatment, see **Huang et al. (2016)** *"On Holo-Hilbert spectral
 
 ## Features
 
-- **Pure Julia EMD** — natural cubic spline envelopes, mirror boundary handling (Rilling et al. 2003), SD stopping criterion.
+- **Pure Julia EMD** — natural cubic spline envelopes, plateau-aware extrema detection (clipped or quantised data would otherwise lose over half its extrema), mirror boundary extension, and the **Rilling et al. (2003) stopping criterion** by default (`stop_criterion = :rilling`). Unlike Huang's SD criterion, it tests the IMF condition *before* subtracting the mean envelope, so a mono-component AM signal is not over-sifted. This matters: over-sifting erodes the amplitude modulation that the second HHSA layer exists to measure. The legacy SD criterion is available as `stop_criterion = :sd`.
 - **Minimal dependencies** — only `DSP.jl` (Hilbert transform) and `Plots.jl` (visualization). No legacy packages, no SPM12.
 - **Two-layer HHSA pipeline** — automatically extracts both carrier and modulation frequencies.
-- **Reproducible** — tested against the paper's own synthetic examples.
+- **Physically constrained** — the paper's $\omega > \Omega$ condition is enforced by default, and non-oscillatory envelope components (the DC level of $A_j(t)$) are excluded from the spectrum instead of swamping it at $\Omega \approx 0$.
+- **Reproducible** — 25 passing tests, each annotated with the paper section it checks. On the clean AM benchmark $(1+0.8\sin 2\pi 6t)\sin 2\pi 60t$ the holo-spectrum peak lands at $(\omega, \Omega) = (59.4, 5.9)$ Hz against a ground truth of $(60, 6)$.
 
 ## Installation
 
 ### Requirements
-- Julia 1.6 or later (tested with 1.12)
+- Julia 1.10 or later (tested with 1.12)
 
 ### Quick Setup
 
@@ -101,7 +114,7 @@ x = your_signal_vector
 fs = 1000.0              # Hz
 
 # Run HHSA
-result = hhsa(x, fs; max_imfs=8, max_sift=200, sd_threshold=0.1)
+result = hhsa(x, fs; max_imfs=8, max_sift=200)
 
 # Visualize
 plot_imfs(result)                    # Stage-1 IMF decomposition
@@ -122,29 +135,47 @@ This generates synthetic AM signals and produces four PNGs in `output/`:
 - `03_hilbert_spectrum.png` — classical time-frequency map
 - `04_holo_spectrum.png` — the holo-spectrum (ω × Ω)
 
-### Reproduce the Paper's Test
+### The Multiplicative / Additive Test
 
 ```bash
 julia --project=. examples/paper_test_multiplicative.jl
 ```
 
-This reproduces **Figure 2b** from Huang et al. (2016), demonstrating that HHSA reveals a 0.01 Hz modulation that Fourier analysis completely misses.
+This builds the hybrid signal shown at the top of this README (multiplicative noise +
+additive AM carrier, both at $\Omega = 0.3$ Hz) and produces the three-panel figure.
+It follows the argument of Section 2 of Huang et al. (2016) rather than reproducing
+their Figure 2b numerically — the paper's own example uses $f_s = 1$ Hz with a
+0.01 Hz sine, which is exercised in the test suite instead
+(`test/runtests.jl`, "Paper core demonstration").
 
 ## API Reference
 
 ### Main Functions
 
-**`emd(signal; max_imfs=10, max_sift=200, sd_threshold=0.1)`**
+**`emd(signal; max_imfs=10, max_sift=200, stop_criterion=:rilling, θ1=0.05, θ2=0.5, α=0.05, sd_threshold=0.1)`**
 
 Empirical Mode Decomposition. Returns a vector of IMFs (last element is the residue).
 
 - `max_imfs`: Maximum number of IMFs to extract.
 - `max_sift`: Maximum iterations per sifting loop.
-- `sd_threshold`: Stopping criterion (normalized SD); lower = more iterations.
+- `stop_criterion`: `:rilling` (default) or `:sd`.
+- `θ1`, `θ2`, `α`: Rilling thresholds — sifting stops when $\sigma(t) = |m(t)/a(t)| < \theta_2$ everywhere and $< \theta_1$ on a fraction $1-\alpha$ of samples.
+- `sd_threshold`: Huang SD threshold; **used only when `stop_criterion = :sd`**.
 
-**`hhsa(signal, fs; emd_kw...)`**
+**`instantaneous_params(signal, fs)`** → `(amplitude, frequency)`
 
-Two-layer Holo-Hilbert Spectral Analysis. Returns a `HoloResult` struct containing:
+Instantaneous amplitude and frequency from the Hilbert analytic signal. The frequency is
+**signed**: a negative value flags a sample where the input is not a well-formed IMF.
+Taking `abs` of it would fold that onto a high positive frequency and fabricate energy,
+so consumers discard those samples instead.
+
+**`hhsa(signal, fs; envelope=:hilbert, emd_kw...)`**
+
+Two-layer Holo-Hilbert Spectral Analysis. Remaining keywords pass through to `emd`.
+
+- `envelope`: how the Stage-1 amplitude $A_j(t)$ is obtained — `:hilbert` (default, $|z_j(t)|$) or `:nht` (iterative normalisation, Huang et al. 2009). A 12-point sweep over $f_c \in \{40,60,80\}$ Hz × $f_m \in \{2,4,6,10\}$ Hz found `:hilbert` better on both accuracy (mean $|\Omega$ error$|$ 0.146 vs 0.178 Hz) and spurious energy (0.17% vs 0.37%), so `:nht` is offered for robustness checks rather than as an improvement.
+
+Returns a `HoloResult` struct containing:
 
 - `imfs`, `carrier_amp`, `carrier_freq` — Stage 1 results
 - `mod_imfs`, `mod_amp`, `mod_freq` — Stage 2 results
@@ -158,13 +189,23 @@ Stacked plot of Stage-1 IMFs and residue.
 
 Time × carrier frequency heatmap (classical Hilbert spectrum).
 
-**`plot_holo_spectrum(result; n_carrier=200, n_mod=100, ...)`**
+**`plot_holo_spectrum(result; n_carrier=200, n_mod=100, enforce_constraint=true, dc_tol=0.5, ...)`**
 
 Carrier frequency × modulation frequency heatmap (the holo-spectrum).
 
-**`holo_spectrum(result; ...)`**
+**`holo_spectrum(result; n_carrier=128, n_mod=64, f_carrier_max=fs/2, f_mod_max=fs/4, enforce_constraint=true, dc_tol=0.5, density=false)`**
 
 Compute the binned 2-D energy matrix directly (without plotting).
+
+- `enforce_constraint`: discard $(\omega, \Omega)$ pairs with $\omega \le \Omega$ (paper Section 3). Set `false` only for signals with no genuine carrier, where $\omega(t)$ is not a meaningful frequency.
+- `dc_tol`: a Stage-2 mode enters the spectrum only if $|\text{mean}| < \texttt{dc\_tol} \cdot \text{rms}$, i.e. it satisfies the zero-local-mean IMF condition. This excludes the DC level of the envelope, which otherwise carries more energy than the modulation itself and pins the peak at $\Omega \approx 0$.
+
+- `density`: divide by bin area and sample interval so that $\iint H \, d\omega \, d\Omega$ equals the total energy at **any** grid resolution. Note this makes the *integral* grid-invariant, not the peak: a near-monochromatic feature concentrates into fewer bins as the grid refines, so its peak density grows — correct behaviour for a density.
+
+Energy outside the grid is **discarded**, not clamped onto the edge bins.
+
+All entry points (`emd`, `hhsa`, `instantaneous_params`) accept any real vector —
+ranges, views, `Float32`, `Int` — and convert once at the boundary.
 
 ## Files
 
@@ -179,7 +220,8 @@ Compute the binned 2-D energy matrix directly (without plotting).
 
 - **Performance:** This implementation prioritizes clarity and transparency over optimization. For very large signals (>100k samples), consider parallelizing the inner EMD loop or using compiled spline libraries.
 - **Parameter tuning:** EMD is sensitive to `sd_threshold` and `max_sift`. Lower `sd_threshold` extracts finer modes but increases computation. Adjust for your data.
-- **End effects:** The code uses mirror boundary reflection to reduce boundary artifacts. For periodic signals, consider wrapping or extending the signal before analysis.
+- **End effects:** The code reflects the outermost extremum past each boundary to reduce end artifacts. This is simpler than the multi-extremum extension of Rilling et al. (2003); for periodic signals, consider wrapping or extending the signal before analysis.
+- **Over-sifting:** Damage to amplitude modulation is monotonic in the number of sifts. On a mono-component AM signal, a single superfluous sift injects ~16 spurious extrema into the Hilbert envelope and splits the modulation across three Stage-2 modes. This is why `:rilling` is the default; if you switch to `:sd`, expect the modulation peak to be biased low (≈4.7 Hz instead of 6 Hz on the benchmark above).
 - **Bin resolution:** The holo-spectrum is computed on a fixed 2-D grid. Adjust `n_carrier`, `n_mod`, `f_carrier_max`, `f_mod_max` to match your frequency scales of interest.
 
 ## Reference

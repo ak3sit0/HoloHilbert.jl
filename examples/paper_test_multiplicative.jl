@@ -65,22 +65,31 @@ p1 = plot(collect(t[1:500]), x_hybrid[1:500];
 # ─────────────────────────────────────────────────────────────────────────────
 # Panel 2: Fourier power spectrum (fails to show modulation peak)
 # ─────────────────────────────────────────────────────────────────────────────
-# Zero-pad for better freq resolution
+# Zero-pad for finer frequency resolution
 x_padded = vcat(x_hybrid, zeros(length(x_hybrid)))
-fft_x = abs.(fft(x_padded))[1:div(length(x_padded),2)]
+P = abs2.(rfft(x_padded)) ./ length(x_hybrid)      # power, not amplitude
 f_axis_fft = rfftfreq(length(x_padded), fs)
 
-p2 = plot(f_axis_fft[1:100], 10 .* log10.(fft_x[1:100] .+ eps());
-          title="(b) Fourier spectrum (dB): Shows carrier, misses modulation",
+# Select the band by FREQUENCY, not by bin index: with 60000 padded samples the
+# first 100 bins only reach 0.17 Hz, which leaves the 5 Hz carrier off-screen.
+band = f_axis_fft .<= 10.0
+
+p2 = plot(f_axis_fft[band], 10 .* log10.(P[band] .+ eps());
+          title="(b) Fourier: carrier + sidebands, but no line at Ω",
           xlabel="Frequency (Hz)", ylabel="Power (dB)",
-          label="", linewidth=1.5, legend=false, size=(700, 250),
-          ylim=(-20, 30))
+          label="", linewidth=1, size=(700, 250), legend=:topright)
+# The AM component contributes sidebands at f_carrier ± f_mod, NOT a line at
+# f_mod: (1 + m·sin Ωt)·sin ωt = sin ωt + (m/2)[cos(ω-Ω)t − cos(ω+Ω)t].
+vline!(p2, [f_mod]; color=:red, linestyle=:dash, linewidth=2,
+       label="Ω = $(f_mod) Hz (absent)")
+vline!(p2, [f_carrier - f_mod, f_carrier + f_mod]; color=:orange,
+       linestyle=:dot, linewidth=2, label="ω ± Ω sidebands")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Panel 3: HHSA — holo-spectrum reveals the modulation
 # ─────────────────────────────────────────────────────────────────────────────
 println("\nRunning HHSA (2-layer EMD)…")
-@time result = hhsa(x_hybrid, fs; max_imfs=15, max_sift=300, sd_threshold=0.05)
+@time result = hhsa(x_hybrid, fs; max_imfs=15, max_sift=300)
 
 # Compute holo-spectrum
 ω_ax, Ω_ax, H = holo_spectrum(result; n_carrier=150, n_mod=100,
@@ -105,8 +114,10 @@ println("\n" * "="^70)
 println("RESULT: Hybrid signal reveals both multiplicative AND additive modulation")
 println("="^70)
 println("• Fourier spectrum (panel b):")
-println("    - Shows carrier peak at 5 Hz")
-println("    - MISSES the 0.3 Hz modulation structure")
+println("    - Shows the carrier peak at $(f_carrier) Hz")
+println("    - Shows sidebands at $(f_carrier - f_mod) / $(f_carrier + f_mod) Hz")
+println("    - But NO spectral line at Ω = $(f_mod) Hz: the modulation")
+println("      frequency itself never appears in the Fourier spectrum")
 println("• HHSA spectrum (panel c):")
 println("    - Shows TWO peaks at Ω ≈ 0.3 Hz:")
 println("      * One near ω ≈ 0 Hz (multiplicative component)")
