@@ -1,0 +1,6 @@
+# Markdown files (except README.md)
+*.md
+!README.md
+
+# Figures outside of the README.md
+
