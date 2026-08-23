@@ -1,4 +1,4 @@
-# HHSA.jl — Holo-Hilbert Spectral Analysis
+# HoloHilbert.jl — Holo-Hilbert Spectral Analysis
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Julia Version](https://img.shields.io/badge/Julia-%E2%89%A5%201.10-purple.svg)](https://julialang.org/)
@@ -80,12 +80,21 @@ For a detailed treatment, see **Huang et al. (2016)** *"On Holo-Hilbert spectral
 
 ### Quick Setup
 
+Once registered in Julia General Registry:
+
+```julia
+using Pkg
+Pkg.add("HoloHilbert")
+```
+
+Or from the repo:
+
 ```bash
-cd /path/to/HHSA_Julia
+cd /path/to/HoloHilbert
 julia --project=.
 ```
 
-From the Julia REPL:
+Then from the Julia REPL:
 
 ```julia
 using Pkg
@@ -94,27 +103,33 @@ Pkg.instantiate()   # Install DSP.jl and Plots.jl
 
 ## Usage
 
-### Interactive Notebook Demo
+### Interactive Notebook Demos
 
-For an interactive walkthrough that reproduces all three cases (additive, multiplicative, two-carrier AM), open:
+Two interactive walkthroughs are available in `notebooks/`:
 
+**1. Core algorithm (HHSA paper benchmark)**
 ```bash
 cd notebooks
 jupyter notebook hhsa_paper_demo.ipynb
 ```
+Reproduces all three test cases: additive AM, multiplicative noise, and two-carrier AM.
 
-Or view it directly on GitHub for a quick visual tutorial.
+**2. Application to hurricanes**
+```bash
+jupyter notebook hurricanes_demo.ipynb
+```
+Real-world signal analysis demo (requires `data/` subfolder).
 
 ### Basic Example
 
 ```julia
-using HHSA
+using HoloHilbert
 
 # Your signal: 1D Float64 vector, sampling rate fs in Hz
 x = your_signal_vector  
 fs = 1000.0              # Hz
 
-# Run HHSA
+# Run HHSA (Holo-Hilbert Spectral Analysis)
 result = hhsa(x, fs; max_imfs=8, max_sift=200)
 
 # Visualize
@@ -211,14 +226,27 @@ Energy outside the grid is **discarded**, not clamped onto the edge bins.
 All entry points (`emd`, `hhsa`, `instantaneous_params`) accept any real vector —
 ranges, views, `Float32`, `Int` — and convert once at the boundary.
 
-## Files
+## Repository Structure
 
-- `src/emd.jl` — EMD implementation (sifting, splines, extrema detection)
-- `src/holo_spectrum.jl` — Hilbert analysis, two-layer HHSA, plotting functions
+**Source code:**
 - `src/HHSA.jl` — module entry point
-- `examples/demo.jl` — synthetic AM signal demo
-- `examples/paper_test_multiplicative.jl` — reproduce paper Figure 2b
-- `test/runtests.jl` — unit tests
+- `src/emd.jl` — EMD sifting loop, spline envelopes, extrema detection
+- `src/holo_spectrum.jl` — Hilbert transform, two-layer HHSA pipeline, visualization
+
+**Examples & demos:**
+- `examples/demo.jl` — synthetic AM signal (automatic figure generation)
+- `examples/paper_test_multiplicative.jl` — reproduce README Figure (hybrid signal)
+- `examples/parameter_search.jl` — sweep over carrier/modulation frequencies
+
+**Notebooks:**
+- `notebooks/hhsa_paper_demo.ipynb` — interactive paper benchmarks (Jupyter/Pluto)
+- `notebooks/hurricanes_demo.ipynb` — real-world application example
+
+**Tests & metadata:**
+- `test/runtests.jl` — 25 unit tests with section references
+- `Project.toml`, `Manifest.toml` — dependency management
+- `LICENSE` — MIT
+- `References/` — papers and documents
 
 ## Notes & Caveats
 
@@ -236,14 +264,32 @@ ranges, views, `Float32`, `Int` — and convert once at the boundary.
   *The empirical mode decomposition and the Hilbert spectrum for nonlinear and non-stationary time series analysis.* 
   Proc. R. Soc. Lond. A **454**(1971), 903–935.
 
-- Huang, N. E., Hu, K., Yang, A. C. C., Chang, H.-C., Jia, D., Liang, W.-K., Yeh, J.-R., Kao, C.-L., & Liu, C. (2016).
-  *On Holo-Hilbert spectral analysis: a full informational spectral representation for nonlinear and non-stationary data.*
-  Phil. Trans. R. Soc. A **374**, 20150196. ([link](https://doi.org/10.1098/rsta.2015.0196))
-
 - Rilling, G., Flandrin, P., & Gonçalves, P. (2003).
   *On empirical mode decomposition and its algorithms.* 
   IEEE-EURASIP Workshop on Nonlinear Signal and Image Processing (NSIP-03).
 
-## Contact
 
-For questions, bug reports, or feature requests, please open an issue on GitHub or reach out to the maintainers.
+- Huang, N. E., Hu, K., Yang, A. C. C., Chang, H.-C., Jia, D., Liang, W.-K., Yeh, J.-R., Kao, C.-L., & Liu, C. (2016).
+  *On Holo-Hilbert spectral analysis: a full informational spectral representation for nonlinear and non-stationary data.*
+  Phil. Trans. R. Soc. A **374**, 20150196. ([link](https://doi.org/10.1098/rsta.2015.0196))
+
+## Citation
+
+If you use this package in your research, please cite:
+
+```bibtex
+@article{Huang2016,
+  title={On Holo-Hilbert spectral analysis: a full informational spectral 
+         representation for nonlinear and non-stationary data},
+  author={Huang, N. E. and Hu, K. and Yang, A. C. C. and others},
+  journal={Phil. Trans. R. Soc. A},
+  volume={374},
+  pages={20150196},
+  year={2016},
+  doi={10.1098/rsta.2015.0196}
+}
+```
+
+## Feedback
+
+For questions, bug reports, or feature requests, please open an issue on [GitHub](https://github.com/ak3sit0/HoloHilbert.jl) or contact the maintainer at [chatgptpoderoso2@gmail.com](mailto:chatgptpoderoso2@gmail.com).

@@ -7,5 +7,7 @@
 
 
 # Example for hurricanes 
-notebooks/data/
-notebooks/hurricanes_demo.ipynb
+notebooks/data/*
+
+# Claude stuff
+.claude/
