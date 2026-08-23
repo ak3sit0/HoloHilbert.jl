@@ -2,6 +2,10 @@
 *.md
 !README.md
 
+
 # Figures outside of the README.md
 
 
+# Example for hurricanes 
+notebooks/data/
+hurricanes_demo.ipynb
