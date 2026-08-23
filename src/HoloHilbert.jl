@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# HHSA.jl  –  Holo-Hilbert Spectral Analysis in pure Julia
+# HoloHilbert.jl  –  Holo-Hilbert Spectral Analysis in pure Julia
 #
 # Two external dependencies only:
 #   • DSP.jl   – Hilbert transform + phase unwrapping (well-maintained, stable)
@@ -8,7 +8,7 @@
 # No EmpiricalModeDecomposition.jl: the EMD sifting is implemented here in
 # pure Julia (no Dierckx, no BinaryProvider, works on Julia ≥ 1.6).
 # ─────────────────────────────────────────────────────────────────────────────
-module HHSA
+module HoloHilbert
 
 using DSP
 using Plots

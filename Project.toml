@@ -1,7 +1,7 @@
-name = "HHSA"
+name = "HoloHilbert"
 uuid = "30fca26e-f4b0-4c28-b407-ad176ec4e8ce"
 version = "0.1.0"
-authors = ["HHSA_Julia"]
+authors = ["José Ángel <chatgptpoderoso2@gmail.com>"]
 
 [deps]
 CSV = "336ed68f-0bac-5ca0-87d4-7b16caf5d00b"

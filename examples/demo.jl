@@ -15,7 +15,7 @@ using Pkg
 Pkg.activate(joinpath(@__DIR__, ".."))
 Pkg.instantiate()
 
-using HHSA
+using HoloHilbert
 using Plots
 using Random
 gr()

@@ -103,22 +103,14 @@ Pkg.instantiate()   # Install DSP.jl and Plots.jl
 
 ## Usage
 
-### Interactive Notebook Demos
+### Interactive Notebook Demo
 
-Two interactive walkthroughs are available in `notebooks/`:
+For an interactive walkthrough of all three benchmark cases (additive AM, multiplicative noise, two-carrier AM):
 
-**1. Core algorithm (HHSA paper benchmark)**
 ```bash
 cd notebooks
 jupyter notebook hhsa_paper_demo.ipynb
 ```
-Reproduces all three test cases: additive AM, multiplicative noise, and two-carrier AM.
-
-**2. Application to hurricanes**
-```bash
-jupyter notebook hurricanes_demo.ipynb
-```
-Real-world signal analysis demo (requires `data/` subfolder).
 
 ### Basic Example
 
@@ -164,7 +156,6 @@ their Figure 2b numerically — the paper's own example uses $f_s = 1$ Hz with a
 0.01 Hz sine, which is exercised in the test suite instead
 (`test/runtests.jl`, "Paper core demonstration").
 
-## API Reference
 
 ### Main Functions
 
@@ -239,8 +230,7 @@ ranges, views, `Float32`, `Int` — and convert once at the boundary.
 - `examples/parameter_search.jl` — sweep over carrier/modulation frequencies
 
 **Notebooks:**
-- `notebooks/hhsa_paper_demo.ipynb` — interactive paper benchmarks (Jupyter/Pluto)
-- `notebooks/hurricanes_demo.ipynb` — real-world application example
+- `notebooks/hhsa_paper_demo.ipynb` — interactive paper benchmarks (Jupyter)
 
 **Tests & metadata:**
 - `test/runtests.jl` — 25 unit tests with section references
@@ -275,21 +265,8 @@ ranges, views, `Float32`, `Int` — and convert once at the boundary.
 
 ## Citation
 
-If you use this package in your research, please cite:
-
-```bibtex
-@article{Huang2016,
-  title={On Holo-Hilbert spectral analysis: a full informational spectral 
-         representation for nonlinear and non-stationary data},
-  author={Huang, N. E. and Hu, K. and Yang, A. C. C. and others},
-  journal={Phil. Trans. R. Soc. A},
-  volume={374},
-  pages={20150196},
-  year={2016},
-  doi={10.1098/rsta.2015.0196}
-}
-```
+If you use this package in your research, please cite the original authors of the algorithm (Huang et al.).
 
 ## Feedback
 
-For questions, bug reports, or feature requests, please open an issue on [GitHub](https://github.com/ak3sit0/HoloHilbert.jl) or contact the maintainer at [chatgptpoderoso2@gmail.com](mailto:chatgptpoderoso2@gmail.com).
+For questions, bug reports, or feature requests, please open an issue on [GitHub](https://github.com/ak3sit0/HoloHilbert.jl) or contact the maintainer at [akejja@estudiantes.fisica.unam.mx](mailto:akejja@estudiantes.fisica.unam.mx).

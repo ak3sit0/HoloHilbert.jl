@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# test/runtests.jl  –  HHSA.jl test suite
+# test/runtests.jl  –  HoloHilbert.jl test suite
 #
 # Every @testset is annotated with the paper section / equation / figure
 # that motivates it, so failures point directly to a theoretical claim.
@@ -12,7 +12,7 @@ using Statistics
 using Random
 using DSP
 using FFTW
-using HHSA   # rename to HoloHilbert once the package is restructured
+using HoloHilbert
 
 # ── Test utilities ─────────────────────────────────────────────────────────────
 
