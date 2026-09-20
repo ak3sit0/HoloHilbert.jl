@@ -1,14 +1,20 @@
-# Markdown files (except README.md)
-*.md
-!README.md
+# Scratch markdown at the repo root only (keeps docs/ pages committable)
+/*.md
+!/README.md
 
+# Julia build artifacts
+Manifest.toml
+*.jl.cov
+*.jl.*.cov
+*.jl.mem
+/docs/build/
+/docs/site/
 
 # Figures outside of the README.md
 
-
-# Example for hurricanes 
+# Example for hurricanes
 notebooks/data/
 notebooks/hurricanes_demo.ipynb
 
 # Claude stuff
-.claude/
+.claude/lcov.info

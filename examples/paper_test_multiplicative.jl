@@ -12,7 +12,9 @@
 # ─────────────────────────────────────────────────────────────────────────────
 
 using Pkg
-Pkg.activate(joinpath(@__DIR__, ".."))
+Pkg.activate(@__DIR__)
+Pkg.develop(path = joinpath(@__DIR__, ".."))
+Pkg.instantiate()
 using HoloHilbert
 using DSP
 using Plots

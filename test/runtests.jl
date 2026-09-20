@@ -56,7 +56,7 @@ function window_energy(H, ω_ax, Ω_ax, ω_lo, ω_hi, Ω_lo, Ω_hi)
 end
 
 # ══════════════════════════════════════════════════════════════════════════════
-@testset "HHSA.jl" begin
+@testset "HoloHilbert.jl" begin
 # ══════════════════════════════════════════════════════════════════════════════
 
 # ── Group 1: EMD correctness ──────────────────────────────────────────────────
@@ -478,7 +478,7 @@ end  # Paper core demonstration
         n = 2000
         env = 2.0 .+ sin.(2π .* 0.05 .* (0:n-1))
         @test all(env .> 0)
-        @test HHSA._zc_rate(env) ≈ 0.05 atol = 0.005
+        @test HoloHilbert._zc_rate(env) ≈ 0.05 atol = 0.005
 
     # The claim masking actually has to earn: on a nested cross-scale signal
     # (a 37 Hz carrier amplitude-modulated at 5 Hz, itself riding a 5 Hz carrier
@@ -513,5 +513,5 @@ end  # Paper core demonstration
     end
 
 # ══════════════════════════════════════════════════════════════════════════════
-end  # @testset "HHSA.jl"
+end  # @testset "HoloHilbert.jl"
 # ══════════════════════════════════════════════════════════════════════════════
