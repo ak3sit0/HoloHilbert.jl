@@ -17,5 +17,6 @@ notebooks/data/
 notebooks/hurricanes_demo.ipynb
 
 # Claude stuff
-.claude/lcov.info
+.claude/
+lcov.info
 examples/PLAN_hurricanes.md

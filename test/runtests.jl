@@ -13,6 +13,7 @@ using Random
 using DSP
 using FFTW
 using HoloHilbert
+using Plots
 
 # ── Test utilities ─────────────────────────────────────────────────────────────
 
@@ -510,6 +511,15 @@ end  # Paper core demonstration
     # The default path must stay exactly as it was.
     y = sin.(2π .* 5 .* tt) .+ 0.2 .* sin.(2π .* 37 .* tt)
     @test emd(y; max_imfs = 5, mask_freq = nothing) == emd(y; max_imfs = 5)
+    end
+
+    @testset "Plots extension" begin
+        @test Base.get_extension(HoloHilbert, :HoloHilbertPlotsExt) !== nothing
+        t = (0:1023) ./ 512.0
+        r = hhsa(@.((1 + 0.8sin(2π * 6t)) * sin(2π * 60t)), 512.0; max_imfs = 4)
+        @test plot_imfs(r) isa Plots.Plot
+        @test plot_holo_spectrum(r) isa Plots.Plot
+        @test plot_hilbert_spectrum(r) isa Plots.Plot
     end
 
 # ══════════════════════════════════════════════════════════════════════════════

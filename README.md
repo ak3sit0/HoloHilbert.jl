@@ -58,8 +58,8 @@ With `Plots` loaded, `plot_holo_spectrum(result)` renders the spectrum, and
   applied in both layers.
 - **Physically constrained** — the $\omega > \Omega$ condition of the paper is enforced
   by default, and the non-oscillatory DC level of the envelope is excluded.
-- **Light dependencies** — `DSP.jl` for the Hilbert transform, `Plots.jl` for the
-  plotting helpers.
+- **Light dependencies** — only `DSP.jl` is required. The plotting helpers load as a
+  package extension when you run `using Plots`.
 
 ## Documentation
 
