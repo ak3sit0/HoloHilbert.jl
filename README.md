@@ -1,6 +1,7 @@
 # HoloHilbert.jl
 
 [![CI](https://github.com/ak3sit0/HoloHilbert.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/ak3sit0/HoloHilbert.jl/actions/workflows/CI.yml)
+[![Docs](https://img.shields.io/badge/docs-dev-blue.svg)](https://ak3sit0.github.io/HoloHilbert.jl/dev/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Julia](https://img.shields.io/badge/Julia-%E2%89%A5%201.10-purple.svg)](https://julialang.org/)
 
@@ -54,8 +55,8 @@ With `Plots` loaded, `plot_holo_spectrum(result)` renders the spectrum, and
 - **Pure Julia EMD** — cubic-spline envelopes, plateau-aware extrema detection, mirror
   boundary extension, and the Rilling et al. (2003) stopping criterion by default.
 - **Two-layer pipeline** — carrier $\omega(t)$ and modulation $\Omega(t)$ from one call.
-- **Masked sifting** (`mask = :auto`) — the Deering & Kaiser (2005) mode-mixing cure,
-  applied in both layers.
+- **Masked sifting** (opt in with `mask = :auto`) — the Deering & Kaiser (2005)
+  mode-mixing cure, applied in both layers.
 - **Physically constrained** — the $\omega > \Omega$ condition of the paper is enforced
   by default, and the non-oscillatory DC level of the envelope is excluded.
 - **Light dependencies** — only `DSP.jl` is required. The plotting helpers load as a
@@ -63,12 +64,12 @@ With `Plots` loaded, `plot_holo_spectrum(result)` renders the spectrum, and
 
 ## Documentation
 
-- [Theory](docs/src/theory.md) — what HHSA is, why Fourier fails, the $\omega > \Omega$ constraint
-- [User guide](docs/src/guide.md) — stopping criteria, masked sifting, envelope choice, caveats
-- [Benchmarks](docs/src/benchmarks.md) — accuracy against known ground truth
-- [API reference](docs/src/api.md) — full parameter documentation
+- [Theory](https://ak3sit0.github.io/HoloHilbert.jl/dev/theory/) — what HHSA is, why Fourier fails, the $\omega > \Omega$ constraint
+- [User guide](https://ak3sit0.github.io/HoloHilbert.jl/dev/guide/) — stopping criteria, masked sifting, envelope choice, caveats
+- [Benchmarks](https://ak3sit0.github.io/HoloHilbert.jl/dev/benchmarks/) — accuracy against known ground truth
+- [API reference](https://ak3sit0.github.io/HoloHilbert.jl/dev/api/) — full parameter documentation
 
-Docstrings are complete; `?hhsa` at the REPL works too.
+All exported functions are documented; `?hhsa` at the REPL works too.
 
 ## Examples
 
@@ -90,7 +91,7 @@ This package implements the algorithm of Huang et al.; please cite the original 
 > Phil. Trans. R. Soc. A **374**, 20150196.
 > [doi:10.1098/rsta.2015.0196](https://doi.org/10.1098/rsta.2015.0196)
 
-Further references are listed in the [theory page](docs/src/theory.md#references).
+Further references are listed in the [theory page](https://ak3sit0.github.io/HoloHilbert.jl/dev/theory/#references).
 
 ## Feedback
 

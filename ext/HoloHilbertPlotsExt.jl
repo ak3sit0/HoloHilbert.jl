@@ -39,7 +39,7 @@ function HoloHilbert.plot_holo_spectrum(result::HoloResult;
                       colorbar_title = "Energy (A²)",
                       size           = (800, 400))
 
-    # Overlay the ω = Ω boundary line (paper Fig. 6c solid line)
+    # ω = Ω boundary
     diag_max = min(f_carrier_max, f_mod_max)
     Plots.plot!(p, [0.0, diag_max], [0.0, diag_max];
                 label     = "ω = Ω boundary",

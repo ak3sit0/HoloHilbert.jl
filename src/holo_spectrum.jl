@@ -1,31 +1,15 @@
-# ─────────────────────────────────────────────────────────────────────────────
-# holo_spectrum.jl  –  Hilbert-based instantaneous parameters + two-layer HHSA
-#
-# Reference: Huang et al. (2016) Phil. Trans. R. Soc. A 374, 20150206
-#            "On Holo-Hilbert spectral analysis: a full informational spectral
-#             representation for nonlinear and non-stationary data"
-# ─────────────────────────────────────────────────────────────────────────────
+# Hilbert-based instantaneous parameters and the two-layer HHSA pipeline.
 
-# ── Instantaneous amplitude and frequency ────────────────────────────────────
 """
-    instantaneous_params(signal, fs) → (amplitude, frequency)
+    instantaneous_params(signal, fs) -> (amplitude, frequency)
 
-Return the instantaneous amplitude and frequency (in Hz) of `signal`
-via the Hilbert analytic signal.
+Return the instantaneous amplitude |z(t)| and frequency (Hz) of `signal`, from
+the analytic signal z = signal + i·H[signal].
 
-`DSP.hilbert` returns the analytic signal z = signal + i·H[signal].
-Amplitude  A(t)  = |z(t)|
-Frequency  ω(t)  = (1/2π) · dθ/dt  where θ = arg(z)
-
-Paper eq. 1.3: x(t) = Σ aⱼ(t)·cos θⱼ(t)
-
-The returned frequency is **signed**.  A negative instantaneous frequency is the
-standard diagnostic that the input is not a well-formed IMF at that instant
-(riding waves, broadband content).  Do not take its absolute value: folding
-ω < 0 onto |ω| fabricates high-frequency energy that is not in the signal.  For
-a clean tonal IMF no sample is negative; for an IMF of broadband noise ~10% are,
-reaching −fs/2.  Consumers (`holo_spectrum`, `plot_hilbert_spectrum`) discard
-those samples instead.
+The frequency is signed.  Negative samples flag an input that is not a
+well-formed IMF there (riding waves, broadband content); they are not folded
+onto |ω|, which would fabricate high-frequency energy.  `holo_spectrum` and
+`plot_hilbert_spectrum` discard them.
 """
 function instantaneous_params(signal::Vector{Float64}, fs::Float64)
     z    = DSP.hilbert(signal)
@@ -33,28 +17,26 @@ function instantaneous_params(signal::Vector{Float64}, fs::Float64)
     φ    = angle.(z)
     dφ   = diff(DSP.unwrap(φ))
     push!(dφ, dφ[end])              # pad to original length (repeat last)
-    freq = dφ .* (fs / (2π))        # signed — see note above
+    freq = dφ .* (fs / (2π))        # signed — see docstring
     return amp, freq
 end
 
 instantaneous_params(signal::AbstractVector{<:Real}, fs::Real) =
     instantaneous_params(collect(Float64, signal), Float64(fs))
 
-# ── Result container ──────────────────────────────────────────────────────────
 """
     HoloResult
 
-Holds all intermediate and final products of a two-layer HHSA.
+Products of a two-layer HHSA.
 
-Fields
-──────
-- `imfs`        : Stage-1 IMFs  (one vector per IMF, last is residue)
-- `carrier_amp` : Aⱼ(t) – instantaneous amplitude of each Stage-1 IMF
-- `carrier_freq`: ωⱼ(t) – instantaneous carrier frequency (Hz)
-- `mod_imfs`    : Stage-2 IMFs of each Aⱼ(t); mod_imfs[j][k]
-- `mod_amp`     : instantaneous amplitude of each Stage-2 IMF
-- `mod_freq`    : Ω_{j,k}(t) – instantaneous modulation frequency (Hz)
-- `fs`          : sample rate used
+# Fields
+- `imfs`: Stage-1 IMFs (the last is the residue)
+- `carrier_amp`: instantaneous amplitude Aⱼ(t) of each Stage-1 IMF
+- `carrier_freq`: instantaneous carrier frequency ωⱼ(t) (Hz)
+- `mod_imfs`: Stage-2 IMFs of each Aⱼ(t), indexed `mod_imfs[j][k]`
+- `mod_amp`: instantaneous amplitude of each Stage-2 IMF
+- `mod_freq`: instantaneous modulation frequency Ωⱼₖ(t) (Hz)
+- `fs`: sampling rate (Hz)
 """
 struct HoloResult
     imfs        ::Vector{Vector{Float64}}
@@ -66,34 +48,27 @@ struct HoloResult
     fs          ::Float64
 end
 
-# ── Two-layer HHSA ─────────────────────────────────────────────────────────────
 """
-    hhsa(signal, fs; emd_kw...) → HoloResult
+    hhsa(signal, fs; envelope, mask, emd_kw...) -> HoloResult
 
-Perform Holo-Hilbert Spectral Analysis on `signal` sampled at `fs` Hz.
+Run Holo-Hilbert spectral analysis on `signal` sampled at `fs` Hz.
 
-Algorithm (paper Section 3, eq. 3.1)
-─────────────────────────────────────
-1. **Stage 1** – EMD of `signal` → IMFs {cⱼ(t)}
-2.  For each cⱼ: Hilbert transform → amplitude Aⱼ(t), carrier freq ωⱼ(t)
-3. **Stage 2 (the Holo step)** – EMD of Aⱼ(t) → modulation IMFs {a_{jk}(t)}
-4.  For each a_{jk}: Hilbert transform → modulation freq Ω_{jk}(t)
+1. Stage 1: EMD of `signal` gives IMFs cⱼ(t); the Hilbert transform gives the
+   amplitude Aⱼ(t) and carrier frequency ωⱼ(t) of each.
+2. Stage 2: EMD of each Aⱼ(t) gives modulation IMFs; the Hilbert transform gives
+   their modulation frequency Ωⱼₖ(t).
 
-The nested structure implements eq. 3.2:
-    aⱼ(t) = Σₖ [ Re Σₗ a_{jkl}(t)·e^{i∫Ωₗdτ} … ] · e^{i∫Ωₖdτ}
-
-The output is fed to `holo_spectrum` to build the 2D energy map H(ω, Ω).
+Pass the result to `holo_spectrum` to build the 2-D energy map.
 
 # Keyword arguments
-- `envelope` : `:hilbert` (default) or `:nht`.  Prefer `:hilbert`; a peak-
-  interpolation envelope has a temporal resolution set by the carrier period,
-  so it aliases the modulation once fs/ω is modest (see `_nht_amplitude`).
-- `mask`     : `nothing` (default), `:auto`, or a Stage-1 mask frequency in
-  cycles per sample.  Enables masked sifting in **both** layers, which is what
-  the reference HHSA toolbox does.  Without it, a carrier that shares an IMF
-  with another component has a wandering ω(t), and its modulation energy smears
-  across the ω axis instead of forming a peak.
-- remaining keywords pass through to `emd`.
+- `envelope`: `:hilbert` (default) or `:nht`.  Prefer `:hilbert`; the `:nht`
+  envelope has a resolution set by the carrier period and aliases fast
+  modulation once fs/ω is small.
+- `mask`: `nothing` (default), `:auto`, or a Stage-1 mask frequency in cycles per
+  sample.  Enables masked sifting in both layers.  Without it, a carrier that
+  shares an IMF with another component has a wandering ω(t) and its modulation
+  energy smears across the ω axis.
+- remaining keywords are passed to `emd`
 """
 function hhsa(signal::Vector{Float64}, fs::Float64;
               envelope::Symbol = :hilbert, mask = nothing, emd_kw...)
@@ -120,7 +95,7 @@ function hhsa(signal::Vector{Float64}, fs::Float64;
         push!(carrier_amp,  amp_j)
         push!(carrier_freq, freq_j)
 
-        # Holo step: EMD the amplitude envelope of this IMF (eq. 3.1, left column)
+        # Holo step: EMD the amplitude envelope of this IMF
         amp_imfs_j = emd(amp_j; mask_freq = mask2, emd_kw...)
 
         mod_imfs_j = Vector{Vector{Float64}}()
@@ -146,14 +121,10 @@ end
 hhsa(signal::AbstractVector{<:Real}, fs::Real; kw...) =
     hhsa(collect(Float64, signal), Float64(fs); kw...)
 
-# ── Holo Spectrum (2-D energy map) ────────────────────────────────────────────
-
-# A Stage-2 mode contributes to H(ω, Ω) only if it is genuinely oscillatory,
-# i.e. it satisfies the zero-local-mean IMF condition.  Because A_j(t) > 0, the
-# EMD of an envelope always yields one non-oscillatory component carrying the DC
-# level of the envelope.  Its Hilbert amplitude and phase are meaningless, and
-# its energy (≈ mean(A_j)²·N) swamps the spectrum at Ω ≈ 0.  Paper eq. 3.1 keeps
-# only the oscillatory part of a_j(t); the trend r_j(t) is discarded.
+# A Stage-2 mode enters H(ω, Ω) only if it satisfies the zero-local-mean IMF
+# condition.  Since Aⱼ(t) > 0, the EMD of an envelope always yields one
+# non-oscillatory component carrying its DC level; its energy would swamp the
+# spectrum at Ω ≈ 0.
 function _is_oscillatory(m::AbstractVector{<:Real}, dc_tol::Real)
     n = length(m)
     n == 0 && return false
@@ -162,9 +133,8 @@ function _is_oscillatory(m::AbstractVector{<:Real}, dc_tol::Real)
     return abs(sum(m) / n) < dc_tol * rms
 end
 
-# ── Frequency axes ───────────────────────────────────────────────────────────
 # Bin j spans [axis[j], axis[j+1]), the last one running to fmax, so that
-# `searchsortedlast` indexes correctly for uniform and geometric axes alike.
+# `searchsortedlast` indexes correctly for linear and geometric axes alike.
 function _freq_axis(spacing::Symbol, fmin::Float64, fmax::Float64, n::Int)
     spacing === :linear && return collect(range(0.0, fmax, length = n))
     spacing === :log || throw(ArgumentError("spacing must be :linear or :log, got $spacing"))
@@ -173,9 +143,8 @@ function _freq_axis(spacing::Symbol, fmin::Float64, fmax::Float64, n::Int)
     return exp.(collect(range(log(fmin), log(fmax), length = n)))
 end
 
-# Width of each bin, needed for the density normalisation.  On a log axis these
-# span orders of magnitude, so raw bin sums are not comparable between bins:
-# a wide high-frequency bin collects more energy merely by being wide.
+# Bin widths for the density normalisation: raw sums over bins of unequal width
+# are not comparable.
 function _bin_widths(axis::Vector{Float64}, fmax::Float64)
     n = length(axis)
     w = Vector{Float64}(undef, n)
@@ -188,71 +157,38 @@ end
 
 """
     holo_spectrum(result; n_carrier, n_mod, f_carrier_max, f_mod_max,
-                  enforce_constraint, dc_tol)
-        → (carrier_axis, mod_axis, H)
+                  enforce_constraint, dc_tol, density, spacing,
+                  f_carrier_min, f_mod_min) -> (carrier_axis, mod_axis, H)
 
-Bin the energy A²(t) from each Stage-2 IMF into a 2-D histogram indexed by
-carrier frequency ω and modulation frequency Ω.
+Bin the energy A²(t) of each Stage-2 IMF into a 2-D histogram over carrier
+frequency ω and modulation frequency Ω.
 
-Modes excluded from the sum
-───────────────────────────
-- the Stage-1 residue (a trend, it has no carrier frequency);
-- the Stage-2 residue of every envelope;
-- any Stage-2 mode failing the zero-local-mean IMF condition, i.e. the DC level
-  of the envelope (`dc_tol`, see `_is_oscillatory`).  Keeping it would place the
-  bulk of the energy at Ω ≈ 0 and mask the true modulation.
+Excluded from the sum: the Stage-1 residue, the Stage-2 residue of every
+envelope, and any Stage-2 mode that fails the zero-local-mean IMF condition
+(the DC level of the envelope, controlled by `dc_tol`).  Energy outside
+`f_carrier_max` or `f_mod_max` is discarded, not clamped onto the edge bin.
 
-Physical constraint (paper Section 3), `enforce_constraint = true`
-──────────────────────────────────────────────────────────────────
-    ω > Ω, because Ω is derived from the slowly varying amplitude of a wave
-    whose carrier frequency is ω; an envelope cannot oscillate faster than the
-    wave it envelopes.  Any (ω, Ω) pair violating this is discarded.
+# Keyword arguments
+- `n_carrier`, `n_mod`: number of bins along ω and Ω (defaults 128, 64)
+- `f_carrier_max`, `f_mod_max`: axis maxima in Hz (defaults fs/2, fs/4)
+- `enforce_constraint`: discard pairs with ω ≤ Ω (default `true`).  An envelope
+  cannot oscillate faster than its carrier.  Set `false` for signals without a
+  genuine carrier, such as fully modulated noise; the energy admitted into
+  Ω ≥ ω is unphysical, so interpret it with care.
+- `dc_tol`: tolerance of the zero-local-mean test (default 0.5)
+- `density`: if `true`, divide by bin area and sample interval so that
+  `sum(H) * Δω * ΔΩ` equals the total energy at any grid resolution; the default
+  `false` returns raw bin sums, whose total is grid-independent but whose
+  individual bins are not
+- `spacing`: `:linear` (default) or `:log`, with minima `f_carrier_min` and
+  `f_mod_min`.  `:log` concentrates resolution at low frequency and biases the
+  density toward slow carriers; use it to compare with published log-axis
+  figures, together with `density = true`.
 
-Set `enforce_constraint = false` for signals with no genuine carrier (e.g. fully
-modulated noise, where the "carrier" is a broadband EMD mode and ω(t) is not a
-meaningful frequency).  Doing so admits energy into the half-plane Ω ≥ ω, which
-the paper regards as unphysical — interpret it with care.
-
-Out-of-range energy (ω > `f_carrier_max` or Ω > `f_mod_max`) is **discarded**,
-not clamped onto the edge bin, which would otherwise pile a broad frequency
-range onto a single column.
-
-Normalisation
-─────────────
-By default `H` holds raw bin sums of A², so `sum(H)` is grid-independent but an
-individual bin value is not — doubling `n_carrier` roughly halves it.  Pass
-`density = true` to divide by the bin area and the sample interval, so that
-
-    sum(H) * Δω * ΔΩ  ==  Σ A²(t) · Δt  ==  total energy
-
-holds exactly at any grid resolution.  Note that this makes the *integral*
-grid-independent, not the peak value: for a near-monochromatic signal the energy
-concentrates into ever fewer bins as the grid refines, so the peak density grows
-— the correct behaviour for the density of a near-singular distribution.
-
-Axis spacing, `spacing = :linear` (default) or `:log`
-─────────────────────────────────────────────────────
-`:log` builds geometric axes from `f_carrier_min` / `f_mod_min` to the maxima,
-matching the convention of the Python `emd` package.  **It is not an
-improvement, and the reason is geometric.**  On a 1–100 Hz axis with 128 bins a
-bin at 37 Hz is 1.34 Hz wide against 0.787 Hz for the linear grid, while a bin
-at 5 Hz is 0.18 Hz wide.  Log spacing therefore concentrates resolution at low
-frequency and biases the density towards slow carriers: on the nested test
-signal of Quinn et al. (2021) the (37, 5) Hz feature drops from the 2nd-ranked
-density bin to the 72nd.  Offered for comparison with published figures that
-use log axes, not as a default.
-
-Note also that `density = true` is what makes bins comparable on a log axis at
-all — bin widths there span orders of magnitude, so a raw sum rewards a wide
-bin merely for being wide.
-
-Returns
-───────
-- `carrier_axis` : frequency axis for ω (Hz), length n_carrier
-- `mod_axis`     : frequency axis for Ω (Hz), length n_mod
-- `H`            : energy matrix, shape (n_mod × n_carrier), units A²
-
-H[i, j] = Σ_{t: ω_j(t)≈carrier_axis[j], Ω_{jk}(t)≈mod_axis[i]} A²_{jk}(t)
+# Returns
+- `carrier_axis`: ω axis (Hz), length `n_carrier`
+- `mod_axis`: Ω axis (Hz), length `n_mod`
+- `H`: energy matrix of size `n_mod × n_carrier`, in units of A²
 """
 function holo_spectrum(result::HoloResult;
                        n_carrier         ::Int     = 128,
@@ -299,10 +235,7 @@ function holo_spectrum(result::HoloResult;
     end
 
     if density
-        # Convert the raw bin sums into an energy density, so that
-        #     ΣᵢⱼH[i,j]·Δωⱼ·ΔΩᵢ = Σ A²(t)·Δt = total energy,
-        # which makes H comparable across grid resolutions — and, on a log
-        # axis, between bins of very different width.
+        # Energy density: sum(H[i,j] * Δω[j] * ΔΩ[i]) = Σ A²(t) Δt
         Δω = _bin_widths(carrier_axis, f_carrier_max)
         ΔΩ = _bin_widths(mod_axis,     f_mod_max)
         @inbounds for j in 1:n_carrier, i in 1:n_mod
